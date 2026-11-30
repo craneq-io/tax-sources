@@ -48,7 +48,21 @@ The first digest covers every downloaded byte. The second covers the exact bytes
 
 The Office of the Law Revision Counsel prepares the U.S. Code. GovInfo distributes the editions used here. The edition year, source currency date, retrieval date and a provision's applicability period each serve a different purpose. For the chosen subsection the manifests leave effective dates open. Review underlying public laws and their transition clauses before assigning a rule to tax years. [GovInfo collection guide](https://www.govinfo.gov/help/uscode) · [Statutes at Large](https://www.govinfo.gov/app/collection/statute)
 
-The next intake adapter should accept official structured Title 26 releases, preserve their release identifiers and identify changed subdivisions. The same rule can then pin a passage across an edition boundary. Keep regulations and agency guidance as separately identified source types with their own publication and applicability metadata. [House U.S. Code downloads](https://uscode.house.gov/download/download.shtml)
+The structured Title 26 intake adapter in [`scripts/uslm.py`](scripts/uslm.py) accepts official House Office of the Law Revision Counsel USLM XML releases, preserves their release identifiers, computes deterministic section and subdivision digests, and identifies changed subdivisions across editions so a rule can pin a passage across an edition boundary. Keep regulations and agency guidance as separately identified source types with their own publication and applicability metadata. [House U.S. Code downloads](https://uscode.house.gov/download/download.shtml)
+
+## Structured Title 26 USLM XML releases
+
+Use Python 3.8+ (stdlib only) to inspect, verify, or diff official House OLRC Title 26 USLM XML files (`usc26.xml`).
+
+```sh
+python3 scripts/uslm.py inspect /deliveries/usc26-118-274.xml --section 63 --section 7703
+python3 scripts/uslm.py verify manifests/usc/26/uslm-118-274.json --file /deliveries/usc26-118-274.xml
+python3 scripts/uslm.py diff /deliveries/usc26-118-274.xml /deliveries/usc26-119-120.xml --section 63
+```
+
+`inspect` preserves the raw file's byte length and SHA-256 alongside `<docPublicationName>`, its parsed `release_identifier`, `<dcterms:created>`, and USLM namespace. Each section records three deterministic SHA-256 digests: `sha256` (whole section), `statute_sha256` (statutory body excluding `<notes>`, `<note>`, and `<sourceCredit>`), and `notes_sha256` (source credits and notes only). Each codified subdivision (`subsection`, `paragraph`, `subparagraph`, `clause`, `subclause`, `item`, `subitem`, `subsubitem`, `level`) records both its statutory subtree digest (`sha256`) and its own-content digest (`own_sha256`) so `diff` separates direct text edits from changes propagated from nested descendants and distinguishes editorial note-only changes from statutory changes.
+
+Canonicalization strips build-volatile attributes (`id`, `xml:id`, `style`, `class`, pagination attributes) and print `<page>` milestones while normalizing insignificant indentation whitespace, and ignores `<toc>` and `<quotedContent>` blocks inside `<notes>` when indexing live subdivisions. The XML parser rejects DTD and entity declarations, enforces a 128 MiB regular-file input limit and 256-level nesting limit, and fails closed on misidentified titles or mismatched `section_filter` scopes during `diff`. `verify` and `diff` accept both raw `inspect` output and wrapped manifests carrying `"retrieved_on"` and `"source"`. Legal applicability still requires separate evidence and domain review.
 
 ## Enacted amendment evidence
 
