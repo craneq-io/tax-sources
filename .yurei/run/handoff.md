@@ -12,6 +12,8 @@ Blocked:
 - yurei store unreachable from this session: "SQLite error 14". Ideas and decisions cannot be filed.
 - yurei MCP tools (claim_ticket, release_submit, report_progress, capture_idea) not available here.
 
+Re-check (third attempt, same session): apply still fails with the same rules-folder error; `yurei status` returns "unknown method 'status.project'"; `yurei build` returns "native build controller unavailable; host fallback is forbidden". Nothing new was placed.
+
 ASSUMPTION: the bundle is not hand-written from binary strings. Hand-writing would bypass the lock and could not verify harness status as current.
 
 Next (operator or a session with working yurei):
