@@ -230,9 +230,13 @@ def _format_citation(identifier: str) -> str:
 def _normalize_section_filter(sections: list[str] | tuple[str, ...] | None, title: str) -> list[str] | None:
     if sections is None:
         return None
+    if isinstance(sections, (str, bytes, bytearray)) or not isinstance(sections, (list, tuple, set, frozenset)):
+        raise ValueError("section_filter must be a non-string sequence or set of section strings")
     selected = []
     seen = set()
     for raw in sections:
+        if not isinstance(raw, str):
+            raise ValueError(f"section selector must be a string: {raw!r}")
         token = raw.strip()
         if not token:
             raise ValueError("empty section selector")
@@ -617,6 +621,11 @@ def _unwrap_manifest(payload: dict) -> dict:
         record = payload
     if record.get("format") != "uslm-xml" or record.get("schema") != SCHEMA_VERSION:
         raise ValueError("manifest is not a schema-1 uslm-xml record")
+    if record.get("section_filter") is not None:
+        title = record.get("title")
+        if not isinstance(title, str) or not title:
+            raise ValueError("manifest with section_filter is missing string title")
+        _normalize_section_filter(record["section_filter"], title)
     return record
 
 
@@ -686,7 +695,8 @@ def _filter_release(release: dict, sections: list[str] | tuple[str, ...] | None)
     selected = _normalize_section_filter(sections, release["title"])
     existing_filter = release.get("section_filter")
     if existing_filter is not None:
-        missing = sorted(set(selected) - set(existing_filter))
+        normalized_existing = _normalize_section_filter(existing_filter, release["title"])
+        missing = sorted(set(selected) - set(normalized_existing))
         if missing:
             raise ValueError(
                 f"requested sections not covered by manifest section_filter: {', '.join(missing)}"

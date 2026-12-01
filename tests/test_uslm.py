@@ -587,6 +587,17 @@ class TestUSLMDiffAndVerify(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not covered by manifest section_filter"):
             uslm.diff_releases(filtered_a, full_b, sections=["1001"])
 
+        # Bare string/bytes or non-string section filters must fail closed.
+        for bad_filter in ("63", b"63", 63, [63], {"63": True}):
+            with self.subTest(bad_filter=bad_filter):
+                with self.assertRaises(ValueError):
+                    uslm.inspect_xml(raw_a, sections=bad_filter)
+        bad_manifest = dict(filtered_a, section_filter="63")
+        with self.assertRaisesRegex(ValueError, "section_filter"):
+            uslm.verify_manifest(bad_manifest, raw_a)
+        with self.assertRaisesRegex(ValueError, "section_filter"):
+            uslm.diff_releases(bad_manifest, bad_manifest)
+
     def test_verify_raw_and_wrapped_manifests_and_detect_drift(self):
         raw = build_uslm(pub_name="Online@118-274", body_xml=SYNTHETIC_EDITION_A_BODY)
         record = uslm.inspect_xml(raw, sections=["63"])
