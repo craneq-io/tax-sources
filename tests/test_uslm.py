@@ -353,6 +353,38 @@ class TestUSLMInspect(unittest.TestCase):
                 self.assertNotEqual(base_sub["sha256"], mutated_sub["sha256"])
                 self.assertNotEqual(base_sub["own_sha256"], mutated_sub["own_sha256"])
 
+    def test_diff_detects_non_statutory_tags_inside_quoted_content(self):
+        body_a = """
+          <section identifier="/us/usc/t26/s1001">
+            <num value="1001">§ 1001.</num>
+            <subsection identifier="/us/usc/t26/s1001/a">
+              <num value="a">(a)</num>
+              <content>Enacted amendment inserts <quotedContent><note topic="effective"><p>Applies to 2024.</p></note><sourceCredit>(Synthetic Pub. L. 118-001.)</sourceCredit></quotedContent>.</content>
+            </subsection>
+          </section>
+        """
+        body_b = body_a.replace("Applies to 2024.", "Applies to 2025.")
+        rec_a = uslm.inspect_xml(build_uslm(pub_name="Online@118-274", body_xml=body_a))
+        rec_b = uslm.inspect_xml(build_uslm(pub_name="Online@119-120", body_xml=body_b))
+
+        self.assertIsNone(rec_a["sections"][0]["notes_sha256"])
+        self.assertIsNone(rec_b["sections"][0]["notes_sha256"])
+        self.assertNotEqual(rec_a["sections"][0]["statute_sha256"], rec_b["sections"][0]["statute_sha256"])
+        self.assertNotEqual(
+            rec_a["sections"][0]["subdivisions"][0]["own_sha256"],
+            rec_b["sections"][0]["subdivisions"][0]["own_sha256"],
+        )
+
+        diff = uslm.diff_releases(rec_a, rec_b)
+        self.assertEqual(
+            [(s["identifier"], s["change"], s["statute_changed"], s["notes_changed"]) for s in diff["changed_sections"]],
+            [("/us/usc/t26/s1001", "modified", True, False)],
+        )
+        self.assertEqual(
+            [(s["identifier"], s["change"], s["direct_change"]) for s in diff["changed_subdivisions"]],
+            [("/us/usc/t26/s1001/a", "modified", True)],
+        )
+
     def test_duplicate_identifiers_disambiguated_deterministically(self):
         body = """
           <section identifier="/us/usc/t26/s45">

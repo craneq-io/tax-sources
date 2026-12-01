@@ -305,7 +305,12 @@ def _canonical_node(
         if c_ns == uslm_ns and c_local in MILESTONE_IGNORED_TAGS:
             pending_text += child.tail or ""
             continue
-        if exclude_non_statutory and c_ns == uslm_ns and c_local in NON_STATUTORY_TAGS:
+        if (
+            exclude_non_statutory
+            and not next_in_quoted
+            and c_ns == uslm_ns
+            and c_local in NON_STATUTORY_TAGS
+        ):
             pending_text += child.tail or ""
             continue
         if (
