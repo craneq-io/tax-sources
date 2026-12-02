@@ -1,0 +1,34 @@
+{
+  "schema": "phases-manifest/v1",
+  "note": "Dispatched by hack/ci.sh. Non-manual gates must exit 0; manual pod gates stay red skeletons until executed with CRANEQ_POD_GATE=1.",
+  "gates": [
+    {
+      "phase": "M0",
+      "gate": "hack/acceptance/m0.sh",
+      "skeleton": false,
+      "manual": false,
+      "requires": ["python3"]
+    },
+    {
+      "phase": "M1",
+      "gate": "hack/acceptance/m1.sh",
+      "skeleton": false,
+      "manual": false,
+      "requires": ["python3"]
+    },
+    {
+      "phase": "M2",
+      "gate": "hack/acceptance/m2.sh",
+      "skeleton": false,
+      "manual": false,
+      "requires": ["python3"]
+    },
+    {
+      "phase": "M3",
+      "gate": "hack/acceptance/m3.sh",
+      "skeleton": true,
+      "manual": true,
+      "requires": ["pod", "poppler", "official-deliveries"]
+    }
+  ]
+}
