@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 import errno
 import hashlib
 import json
@@ -31,6 +31,8 @@ TIDED_TIMEOUT_SECONDS = 30
 
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _BRANCH_UNSAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_FRAC_SEC_RE = re.compile(r"(\.\d+)(?=(?:[+-]\d{2}:\d{2}|Z)?$)")
 
 
 def _canonical_json_bytes(payload: dict) -> bytes:
@@ -55,16 +57,28 @@ def _read_bounded_bytes(path: Path, limit: int = MAX_JSON_BYTES) -> bytes:
     return bytes(data)
 
 
-def _validate_iso_timestamp(value: str, field_name: str) -> str:
+def _parse_iso_datetime(value: str, field_name: str) -> datetime:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"missing or empty timestamp in {field_name}")
     candidate = value.strip()
     normalized = f"{candidate[:-1]}+00:00" if candidate.endswith("Z") else candidate
+    normalized = _FRAC_SEC_RE.sub(lambda m: f".{m.group(1)[1:7].ljust(6, '0')}", normalized)
     try:
-        datetime.fromisoformat(normalized)
+        return datetime.fromisoformat(normalized)
     except ValueError as error:
         raise ValueError(f"invalid ISO timestamp in {field_name}: {candidate!r}") from error
-    return candidate
+
+
+def _validate_iso_timestamp(value: str, field_name: str) -> str:
+    _parse_iso_datetime(value, field_name)
+    return value.strip()
+
+
+def _utc_date_from_timestamp(value: str, field_name: str) -> str:
+    parsed = _parse_iso_datetime(value, field_name)
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc)
+    return parsed.date().isoformat()
 
 
 def parse_status_entries(raw: bytes | str) -> list[dict]:
@@ -499,8 +513,13 @@ def triage_release(
             "proposal": existing_proposal,
         }
 
-    retrieved_date = retrieved_on if retrieved_on is not None else status_entry["fresh_as_of"][:10]
-    date.fromisoformat(retrieved_date)
+    if retrieved_on is not None:
+        if not isinstance(retrieved_on, str) or not _ISO_DATE_RE.fullmatch(retrieved_on):
+            raise ValueError(f"invalid retrieved_on date (expected YYYY-MM-DD): {retrieved_on!r}")
+        date.fromisoformat(retrieved_on)
+        retrieved_date = retrieved_on
+    else:
+        retrieved_date = _utc_date_from_timestamp(status_entry["fresh_as_of"], "status.fresh_as_of")
 
     prior = _select_prior_manifest(
         existing_manifests,

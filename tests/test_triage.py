@@ -528,6 +528,30 @@ else:
                 title="26",
             )
 
+    def test_retrieved_on_converts_timezone_to_utc_and_rejects_compact_dates(self):
+        offset_status = json.loads(self.status_json)
+        offset_status[0]["fresh_as_of"] = "2026-12-01T23:30:00-07:00"
+        out = triage.triage_release(
+            status_raw=json.dumps(offset_status),
+            links_raw=self.envelope_json,
+            candidate_xml=self.xml_b,
+            manifests_dir=self.manifests_dir,
+            proposals_dir=self.root / "utc-proposals",
+        )
+        manifest_path = Path(out["proposal_dir"]) / "manifest.json"
+        wrapped = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(wrapped["retrieved_on"], "2026-12-02")
+
+        with self.assertRaisesRegex(ValueError, "YYYY-MM-DD"):
+            triage.triage_release(
+                status_raw=self.status_json,
+                links_raw=self.envelope_json,
+                candidate_xml=self.xml_b,
+                manifests_dir=self.manifests_dir,
+                proposals_dir=self.root / "bad-date-proposals",
+                retrieved_on="20261201T0",
+            )
+
 
 class TestTidedManifest(unittest.TestCase):
     def test_tided_toml_structure_matches_federal_registry(self):
