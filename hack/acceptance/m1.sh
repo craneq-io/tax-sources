@@ -1,9 +1,10 @@
 #!/bin/sh
 # M1 gate: Title 26 USLM XML intake adapter tests + CLI formatting-invariance vs statutory-edit check.
 set -eu
+export PYTHONDONTWRITEBYTECODE=1
 
 cd "$(dirname "$0")/../.."
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/craneq-m1.XXXXXX")
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT INT TERM
 

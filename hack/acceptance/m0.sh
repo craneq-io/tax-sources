@@ -1,6 +1,7 @@
 #!/bin/sh
 # M0 gate: federal registry integrity + GovInfo verifier and archival intake tests.
 set -eu
+export PYTHONDONTWRITEBYTECODE=1
 
 cd "$(dirname "$0")/../.."
 
