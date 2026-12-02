@@ -282,10 +282,12 @@ def _canonical_node(
     exclude_non_statutory: bool = False,
     exclude_child_subdivisions: bool = False,
     in_quoted: bool = False,
+    in_leaf_wrapper: bool = False,
 ) -> list:
     namespace, local = _split_tag(elem.tag)
     is_container = (namespace == uslm_ns and local in CONTAINER_TAGS)
     next_in_quoted = in_quoted or (namespace == uslm_ns and local == "quotedContent")
+    next_in_leaf_wrapper = in_leaf_wrapper or (namespace == uslm_ns and local in LEAF_WRAPPER_SKIP)
 
     items: list = []
     pending_text = elem.text or ""
@@ -320,8 +322,10 @@ def _canonical_node(
         if (
             exclude_child_subdivisions
             and not next_in_quoted
+            and not next_in_leaf_wrapper
             and c_ns == uslm_ns
             and c_local in SUBDIVISION_TAGS
+            and (child.attrib.get("identifier") or "").strip()
         ):
             pending_text += child.tail or ""
             continue
@@ -340,6 +344,7 @@ def _canonical_node(
                     exclude_non_statutory=exclude_non_statutory,
                     exclude_child_subdivisions=exclude_child_subdivisions,
                     in_quoted=next_in_quoted,
+                    in_leaf_wrapper=next_in_leaf_wrapper,
                 )
             )
         _flush_text(pending_text, at_start=False, at_end=True)
@@ -362,6 +367,7 @@ def _collect_notes(
     uslm_ns: str,
     *,
     descend_subdivisions: bool,
+    in_leaf_wrapper: bool = False,
 ) -> list[ET.Element]:
     collected: list[ET.Element] = []
     for child in elem:
@@ -372,11 +378,35 @@ def _collect_notes(
             collected.append(child)
         elif local == "quotedContent":
             continue
+        elif local in LEAF_WRAPPER_SKIP:
+            collected.extend(
+                _collect_notes(
+                    child,
+                    uslm_ns,
+                    descend_subdivisions=descend_subdivisions,
+                    in_leaf_wrapper=True,
+                )
+            )
         elif local in SUBDIVISION_TAGS:
-            if descend_subdivisions:
-                collected.extend(_collect_notes(child, uslm_ns, descend_subdivisions=True))
+            is_indexed_child = (not in_leaf_wrapper) and bool((child.attrib.get("identifier") or "").strip())
+            if not is_indexed_child or descend_subdivisions:
+                collected.extend(
+                    _collect_notes(
+                        child,
+                        uslm_ns,
+                        descend_subdivisions=descend_subdivisions,
+                        in_leaf_wrapper=in_leaf_wrapper,
+                    )
+                )
         else:
-            collected.extend(_collect_notes(child, uslm_ns, descend_subdivisions=descend_subdivisions))
+            collected.extend(
+                _collect_notes(
+                    child,
+                    uslm_ns,
+                    descend_subdivisions=descend_subdivisions,
+                    in_leaf_wrapper=in_leaf_wrapper,
+                )
+            )
     return collected
 
 

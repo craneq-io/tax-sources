@@ -559,6 +559,88 @@ class TestUSLMDiffAndVerify(unittest.TestCase):
         self.assertEqual(diff["summary"]["sections_removed"], 1)
         self.assertEqual(diff["summary"]["subdivisions_notes_only_changed"], 1)
 
+    def test_own_sha256_and_notes_preserve_list_items_and_unnumbered_levels(self):
+        # 1A: <content><list><item> inside a subdivision is owned by the subdivision.
+        list_body_a = """
+          <section identifier="/us/usc/t26/s63">
+            <num value="63">§ 63.</num>
+            <subsection identifier="/us/usc/t26/s63/c">
+              <num value="c">(c)</num>
+              <content><list><item>Rule 1: $100</item></list></content>
+            </subsection>
+          </section>
+        """
+        list_body_b = list_body_a.replace("$100", "$500")
+        diff_list = uslm.diff_releases(
+            uslm.inspect_xml(build_uslm(pub_name="Online@118-274", body_xml=list_body_a)),
+            uslm.inspect_xml(build_uslm(pub_name="Online@119-120", body_xml=list_body_b)),
+        )
+        self.assertEqual(diff_list["summary"]["subdivisions_direct_changed"], 1)
+        self.assertEqual(len(diff_list["changed_subdivisions"]), 1)
+        self.assertTrue(diff_list["changed_subdivisions"][0]["direct_change"])
+
+        # 1B: unnumbered <level> text stays in parent own_sha256 while numbered children stay excluded.
+        level_body_a = """
+          <section identifier="/us/usc/t26/s63">
+            <num value="63">§ 63.</num>
+            <subsection identifier="/us/usc/t26/s63/c">
+              <num value="c">(c)</num>
+              <level>
+                <content>Unnumbered flush amount $100.</content>
+                <paragraph identifier="/us/usc/t26/s63/c/1">
+                  <num value="1">(1)</num>
+                  <content>Numbered child amount $10.</content>
+                </paragraph>
+              </level>
+            </subsection>
+          </section>
+        """
+        level_parent_edit = level_body_a.replace("$100", "$500")
+        diff_level_parent = uslm.diff_releases(
+            uslm.inspect_xml(build_uslm(pub_name="Online@118-274", body_xml=level_body_a)),
+            uslm.inspect_xml(build_uslm(pub_name="Online@119-120", body_xml=level_parent_edit)),
+        )
+        self.assertEqual(diff_level_parent["summary"]["subdivisions_direct_changed"], 1)
+        self.assertEqual(
+            [(c["identifier"], c["direct_change"]) for c in diff_level_parent["changed_subdivisions"]],
+            [("/us/usc/t26/s63/c", True)],
+        )
+
+        level_child_edit = level_body_a.replace("$10.", "$20.")
+        diff_level_child = uslm.diff_releases(
+            uslm.inspect_xml(build_uslm(pub_name="Online@118-274", body_xml=level_body_a)),
+            uslm.inspect_xml(build_uslm(pub_name="Online@119-120", body_xml=level_child_edit)),
+        )
+        self.assertEqual(diff_level_child["summary"]["subdivisions_direct_changed"], 1)
+        self.assertEqual(
+            [(c["identifier"], c["direct_change"]) for c in diff_level_child["changed_subdivisions"]],
+            [("/us/usc/t26/s63/c", False), ("/us/usc/t26/s63/c/1", True)],
+        )
+
+        # 1C: notes inside an unnumbered <level> belong to the parent subdivision's notes_sha256.
+        note_body_a = """
+          <section identifier="/us/usc/t26/s63">
+            <num value="63">§ 63.</num>
+            <subsection identifier="/us/usc/t26/s63/c">
+              <num value="c">(c)</num>
+              <level>
+                <content>Stable flush text.</content>
+                <note><p>Note v1</p></note>
+              </level>
+            </subsection>
+          </section>
+        """
+        note_body_b = note_body_a.replace("Note v1", "Note v2")
+        diff_note = uslm.diff_releases(
+            uslm.inspect_xml(build_uslm(pub_name="Online@118-274", body_xml=note_body_a)),
+            uslm.inspect_xml(build_uslm(pub_name="Online@119-120", body_xml=note_body_b)),
+        )
+        self.assertEqual(diff_note["summary"]["subdivisions_notes_only_changed"], 1)
+        self.assertEqual(
+            [(c["identifier"], c["change"], c["notes_changed"]) for c in diff_note["changed_subdivisions"]],
+            [("/us/usc/t26/s63/c", "notes_only", True)],
+        )
+
     def test_section_filter_and_mismatched_scope_rejection(self):
         raw_a = build_uslm(pub_name="Online@118-274", body_xml=SYNTHETIC_EDITION_A_BODY)
         raw_b = build_uslm(pub_name="Online@119-120", body_xml=SYNTHETIC_EDITION_B_BODY)
