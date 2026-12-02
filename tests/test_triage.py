@@ -502,6 +502,32 @@ else:
         self.assertEqual(list(target_dir.iterdir()), [])
         self.assertTrue((staging_dir / "proposal.json").is_file())
 
+    def test_extract_title_uslm_links_matches_direct_filenames_and_rejects_prefixes(self):
+        links = [
+            {"url": "https://uscode.house.gov/download/usc26.xml", "label": "Download"},
+            {"url": "https://uscode.house.gov/download/xml_usc26.zip", "label": "XML"},
+            {"url": "https://uscode.house.gov/download/releasepoints/us/pl/119/120/usc26.xml", "label": "XML"},
+            {"url": "https://uscode.house.gov/download/usc260.xml", "label": "XML"},
+            {"url": "https://uscode.house.gov/download/xml_usc26a.zip", "label": "XML"},
+        ]
+        matched = triage.extract_title_uslm_links(links, title="26")
+        self.assertEqual(
+            [item["url"] for item in matched],
+            [
+                "https://uscode.house.gov/download/releasepoints/us/pl/119/120/usc26.xml",
+                "https://uscode.house.gov/download/usc26.xml",
+                "https://uscode.house.gov/download/xml_usc26.zip",
+            ],
+        )
+        with self.assertRaisesRegex(ValueError, "no Title 26 USLM release links"):
+            triage.extract_title_uslm_links(
+                [
+                    {"url": "https://uscode.house.gov/download/usc260.xml", "label": "XML"},
+                    {"url": "https://uscode.house.gov/download/xml_usc26a.zip", "label": "Download"},
+                ],
+                title="26",
+            )
+
 
 class TestTidedManifest(unittest.TestCase):
     def test_tided_toml_structure_matches_federal_registry(self):

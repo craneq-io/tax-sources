@@ -218,8 +218,8 @@ def extract_title_uslm_links(
     """Select official USLM XML release links for the target U.S. Code title."""
     escaped_title = re.escape(str(title))
     path_re = re.compile(
-        rf"(?:^|/|_)xml_usc{escaped_title}(?:$|[^0-9A-Za-z]).*\.(?:zip|xml)$"
-        rf"|(?:^|/|_)usc{escaped_title}(?:$|[^0-9A-Za-z]).*\.(?:zip|xml)$",
+        rf"(?:^|/|_)xml_usc{escaped_title}(?![0-9A-Za-z]).*\.(?:zip|xml)$"
+        rf"|(?:^|/|_)usc{escaped_title}(?![0-9A-Za-z]).*\.(?:zip|xml)$",
         re.IGNORECASE,
     )
     label_title_re = re.compile(rf"\btitle\s+{escaped_title}\b", re.IGNORECASE)
