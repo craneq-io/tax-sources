@@ -435,6 +435,58 @@ else:
         self.assertEqual(out["action"], "proposal_created")
         self.assertEqual(out["proposal"]["statute_changed_sections"], ["/us/usc/t26/s63"])
 
+    def test_section_filter_not_masked_by_narrower_pin_or_proposal(self):
+        # A section-63-only proposal must fail closed if triaged later for section 7703.
+        proposals_dir = self.root / "scoped-proposals"
+        first = triage.triage_release(
+            status_raw=self.status_json,
+            links_raw=self.envelope_json,
+            candidate_xml=self.xml_b,
+            manifests_dir=self.manifests_dir,
+            proposals_dir=proposals_dir,
+            sections=["63"],
+        )
+        self.assertEqual(first["action"], "proposal_created")
+        with self.assertRaisesRegex(ValueError, "section_filter"):
+            triage.triage_release(
+                status_raw=self.status_json,
+                links_raw=self.envelope_json,
+                candidate_xml=self.xml_b,
+                manifests_dir=self.manifests_dir,
+                proposals_dir=proposals_dir,
+                sections=["7703"],
+            )
+
+        # A section-63-only pinned manifest must not mark a full-title triage as already_pinned.
+        narrow_manifests = self.root / "narrow-manifests"
+        narrow_manifests.mkdir()
+        narrow_record = uslm.inspect_file(self.xml_b, sections=["63"])
+        (narrow_manifests / "uslm-s63.json").write_text(
+            json.dumps({"retrieved_on": "2026-12-01", "source": narrow_record}, indent=2),
+            encoding="utf-8",
+        )
+        full_run = triage.triage_release(
+            status_raw=self.status_json,
+            links_raw=self.envelope_json,
+            candidate_xml=self.xml_b,
+            manifests_dir=narrow_manifests,
+            proposals_dir=self.root / "full-proposals",
+            sections=None,
+        )
+        self.assertEqual(full_run["action"], "proposal_created")
+        self.assertIsNone(full_run["proposal"]["section_filter"])
+
+        # A subset already covered by the pinned filter still returns already_pinned.
+        covered_run = triage.triage_release(
+            status_raw=self.status_json,
+            links_raw=self.envelope_json,
+            candidate_xml=self.xml_b,
+            manifests_dir=narrow_manifests,
+            proposals_dir=self.root / "covered-proposals",
+            sections=["63"],
+        )
+        self.assertEqual(covered_run["action"], "already_pinned")
+
 
 class TestTidedManifest(unittest.TestCase):
     def test_tided_toml_structure_matches_federal_registry(self):

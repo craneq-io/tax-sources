@@ -394,16 +394,33 @@ def fetch_from_tided(
     return status_proc.stdout, read_proc.stdout
 
 
-def _verify_existing_proposal(proposal_dir: Path, delivery_key: str, raw_sha256: str) -> dict:
+def _filter_covers(pinned_filter: list[str] | None, requested_filter: list[str] | None) -> bool:
+    if pinned_filter is None:
+        return True
+    if requested_filter is None:
+        return False
+    return set(requested_filter).issubset(set(pinned_filter))
+
+
+def _verify_existing_proposal(
+    proposal_dir: Path,
+    delivery_key: str,
+    raw_sha256: str,
+    section_filter: list[str] | None,
+) -> dict:
     proposal_path = proposal_dir / "proposal.json"
     if not proposal_path.is_file():
         raise ValueError(f"existing proposal directory is missing proposal.json: {proposal_dir}")
     payload = json.loads(_read_bounded_bytes(proposal_path).decode("utf-8"))
     if not isinstance(payload, dict):
         raise ValueError(f"existing proposal.json is not a JSON object: {proposal_path}")
-    if payload.get("delivery_key") != delivery_key or payload.get("sha256") != raw_sha256:
+    if (
+        payload.get("delivery_key") != delivery_key
+        or payload.get("sha256") != raw_sha256
+        or payload.get("section_filter") != section_filter
+    ):
         raise ValueError(
-            f"existing proposal at {proposal_path} conflicts with delivery_key {delivery_key}"
+            f"existing proposal at {proposal_path} conflicts with delivery_key {delivery_key} or section_filter"
         )
     return payload
 
@@ -447,7 +464,10 @@ def triage_release(
 
     existing_manifests = scan_uslm_manifests(manifests_dir, title=title)
     for manifest_path, record in existing_manifests:
-        if record["sha256"] == candidate["sha256"]:
+        if (
+            record["sha256"] == candidate["sha256"]
+            and _filter_covers(record.get("section_filter"), candidate["section_filter"])
+        ):
             return {
                 "schema": SCHEMA_VERSION,
                 "action": "already_pinned",
@@ -462,7 +482,9 @@ def triage_release(
 
     proposal_dir = proposals_dir / delivery_key
     if proposal_dir.exists():
-        existing_proposal = _verify_existing_proposal(proposal_dir, delivery_key, candidate["sha256"])
+        existing_proposal = _verify_existing_proposal(
+            proposal_dir, delivery_key, candidate["sha256"], candidate["section_filter"]
+        )
         return {
             "schema": SCHEMA_VERSION,
             "action": "proposal_exists",
@@ -565,7 +587,9 @@ def triage_release(
         created = _publish_proposal_dir(staged, proposal_dir)
 
     if not created:
-        existing_proposal = _verify_existing_proposal(proposal_dir, delivery_key, candidate["sha256"])
+        existing_proposal = _verify_existing_proposal(
+            proposal_dir, delivery_key, candidate["sha256"], candidate["section_filter"]
+        )
         return {
             "schema": SCHEMA_VERSION,
             "action": "proposal_exists",
