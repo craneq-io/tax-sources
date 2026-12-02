@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import date, datetime
+import errno
 import hashlib
 import json
 import os
@@ -15,8 +16,9 @@ import tempfile
 from urllib.parse import urlsplit
 
 try:
-    from scripts import uslm
+    from scripts import ingest, uslm
 except ImportError:
+    import ingest  # type: ignore[no-redef]
     import uslm  # type: ignore[no-redef]
 
 
@@ -428,10 +430,12 @@ def _verify_existing_proposal(
 def _publish_proposal_dir(staging_dir: Path, target_dir: Path) -> bool:
     """Publish staged proposal directory into `target_dir` without overwriting existing entries."""
     try:
-        os.rename(staging_dir, target_dir)
+        ingest.publish(staging_dir, target_dir)
         return True
-    except OSError:
-        if target_dir.exists():
+    except FileExistsError:
+        return False
+    except OSError as error:
+        if error.errno in (errno.EEXIST, errno.ENOTEMPTY):
             return False
         raise
 

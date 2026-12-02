@@ -487,6 +487,21 @@ else:
         )
         self.assertEqual(covered_run["action"], "already_pinned")
 
+    def test_publish_proposal_race_preserves_empty_directory(self):
+        staging_dir = self.root / "staged-proposal"
+        staging_dir.mkdir()
+        (staging_dir / "proposal.json").write_text("{}\n", encoding="utf-8")
+
+        target_dir = self.root / "existing-empty-target"
+        target_dir.mkdir()
+        original_inode = target_dir.stat().st_ino
+
+        created = triage._publish_proposal_dir(staging_dir, target_dir)
+        self.assertFalse(created)
+        self.assertEqual(target_dir.stat().st_ino, original_inode)
+        self.assertEqual(list(target_dir.iterdir()), [])
+        self.assertTrue((staging_dir / "proposal.json").is_file())
+
 
 class TestTidedManifest(unittest.TestCase):
     def test_tided_toml_structure_matches_federal_registry(self):
