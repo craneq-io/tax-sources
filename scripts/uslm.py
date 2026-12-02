@@ -90,6 +90,8 @@ _TITLE_ID_RE = re.compile(r"^/us/usc/t([0-9]+[A-Za-z]?)$")
 _SECTION_ID_RE = re.compile(r"^/us/usc/t([0-9]+[A-Za-z]?)/s([0-9]+[A-Za-z0-9.-]*)$")
 _SECTION_NUM_RE = re.compile(r"^[0-9]+[A-Za-z0-9.-]*$")
 _WHITESPACE_RE = re.compile(r"\s+")
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_FRAC_SEC_RE = re.compile(r"(\.\d+)(?=(?:[+-]\d{2}:\d{2}|Z)?$)")
 
 
 def _split_tag(tag: str) -> tuple[str, str]:
@@ -195,6 +197,8 @@ def _parse_iso_timestamp(value: str) -> str:
     if not candidate:
         raise ValueError("empty dcterms:created timestamp")
     normalized = f"{candidate[:-1]}+00:00" if candidate.endswith("Z") else candidate
+    # Pad or truncate variable-length RFC 3339 fractional seconds to 6 digits for Python 3.8-3.10.
+    normalized = _FRAC_SEC_RE.sub(lambda m: f".{m.group(1)[1:7].ljust(6, '0')}", normalized)
     try:
         datetime.fromisoformat(normalized)
     except ValueError as error:
@@ -645,7 +649,10 @@ def _unwrap_manifest(payload: dict) -> dict:
         raise ValueError("manifest must be a JSON object")
     if "source" in payload and isinstance(payload["source"], dict):
         if "retrieved_on" in payload:
-            date.fromisoformat(payload["retrieved_on"])
+            retrieved_on = payload["retrieved_on"]
+            if not isinstance(retrieved_on, str) or not _ISO_DATE_RE.fullmatch(retrieved_on):
+                raise ValueError(f"invalid retrieved_on date (expected YYYY-MM-DD): {retrieved_on!r}")
+            date.fromisoformat(retrieved_on)
         record = payload["source"]
     else:
         record = payload

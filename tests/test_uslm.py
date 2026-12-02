@@ -697,9 +697,20 @@ class TestUSLMDiffAndVerify(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "section:/us/usc/t26/s63"):
             uslm.verify_manifest(wrapped, tampered_raw)
 
-        bad_date_wrapped = dict(wrapped, retrieved_on="not-a-date")
-        with self.assertRaises(ValueError):
-            uslm.verify_manifest(bad_date_wrapped, raw)
+        for bad_date in ("not-a-date", "20261201", "20261201T0", 20261129):
+            with self.subTest(bad_date=bad_date):
+                bad_date_wrapped = dict(wrapped, retrieved_on=bad_date)
+                with self.assertRaises(ValueError):
+                    uslm.verify_manifest(bad_date_wrapped, raw)
+
+        # Variable-length RFC 3339 fractional seconds remain accepted across Python 3.8+.
+        nano_raw = build_uslm(
+            pub_name="Online@118-274",
+            created="2025-01-06T08:15:00.123456789Z",
+            body_xml=SYNTHETIC_EDITION_A_BODY,
+        )
+        nano_record = uslm.inspect_xml(nano_raw, sections=["63"])
+        self.assertEqual(nano_record["created"], "2025-01-06T08:15:00.123456789Z")
 
     def test_diff_detects_reordered_subdivisions_and_section_repeal(self):
         body_a = """
