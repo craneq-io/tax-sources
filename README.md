@@ -64,6 +64,23 @@ python3 scripts/uslm.py diff /deliveries/usc26-118-274.xml /deliveries/usc26-119
 
 Canonicalization strips build-volatile attributes (`id`, `xml:id`, `style`, `class`, pagination attributes) and print `<page>` milestones while normalizing insignificant indentation whitespace, and ignores `<toc>` and `<quotedContent>` blocks inside `<notes>` when indexing live subdivisions. The XML parser rejects DTD and entity declarations, enforces a 128 MiB regular-file input limit and 256-level nesting limit, and fails closed on misidentified titles or mismatched `section_filter` scopes during `diff`. `verify` and `diff` accept both raw `inspect` output and wrapped manifests carrying `"retrieved_on"` and `"source"`. Legal applicability still requires separate evidence and domain review.
 
+## Source-index monitoring and release triage
+
+[`tided.toml`](tided.toml) declares read-only monitoring modules for the federal discovery endpoints in [`registry/us-federal.json`](registry/us-federal.json) plus House OLRC Title 26 USLM downloads and classification tables using `shape = "links"` and explicit fetch/read ceilings.
+
+[`scripts/triage.py`](scripts/triage.py) (Python 3.8+, stdlib only) consumes a `tided status -json` payload and a `tided read` link index (either via `--tided-bin` or offline via `--status-file` and `--links-file`), verifies feed health (`stale == false`, empty `errors`, `versions >= 1`, and exact `content_sha256` match), inspects a downloaded candidate Title 26 USLM XML file with [`scripts/uslm.py`](scripts/uslm.py), and emits one idempotent review proposal per canonical `delivery_key` (`uslm-t26:<release_identifier>:<sha256[:12]>`):
+
+```sh
+python3 scripts/triage.py \
+  --status-file /deliveries/tided-status.json \
+  --links-file /deliveries/olrc-links.json \
+  --candidate-xml /deliveries/usc26-119-120.xml \
+  --manifests-dir manifests/usc/26 \
+  --proposals-dir /tmp/craneq-proposals
+```
+
+Triage never overwrites existing pinned manifests. An already-pinned SHA-256 returns `already_pinned` with zero writes; a new release writes `<proposals-dir>/<delivery_key>/proposal.json`, `manifest.json`, and `diff.json` (when a prior USLM manifest exists) with `applicability_review: "pending"` and a deterministic `branch_slug`. Retried deliveries pointing to the same XML resolve to the identical `delivery_key` and leave the existing proposal unchanged. To validate [`tided.toml`](tided.toml) against a local `tided` binary during `unittest`, set `CRANEQ_TIDED_BIN` in an isolated test environment.
+
 ## Enacted amendment evidence
 
 The [basic standard deduction source inventory](evidence/26-usc-63/README.md) traces Public Law 119-21 § 70102 from the prior Code text through the amended statute and the IRS's replacement of its original 2025 table.
