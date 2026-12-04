@@ -1,3 +1,26 @@
+<!-- markframe:start -->
+<p align="center">
+  <img src="./brand/readme/hero.svg" width="100%" alt="Header"/>
+</p>
+
+<p align="center">
+  <a href="registry/us-federal.json"><img src="./brand/readme/nav-federal-registry.svg" alt="Federal Registry"/></a>&nbsp;
+  <a href="manifests/usc/26/7703/2024.json"><img src="./brand/readme/nav-7703-manifests.svg" alt="§ 7703 Manifests"/></a>&nbsp;
+  <a href="evidence/26-usc-63/README.md"><img src="./brand/readme/nav-63-evidence.svg" alt="§ 63 Evidence"/></a>&nbsp;
+  <a href="#reproduce-a-delivery"><img src="./brand/readme/nav-reproduce.svg" alt="Reproduce"/></a>
+</p>
+
+<p align="center">
+  <a href="registry/us-federal.json"><img src="./brand/readme/card-u-s-federal-source-registry.svg" width="48.8%" alt="U.S. Federal Source Registry"/></a>&nbsp;
+  <a href="manifests/usc/26/7703/2024.json"><img src="./brand/readme/card-dual-digest-verification.svg" width="48.8%" alt="Dual-Digest Verification"/></a>
+  <br/>
+  <a href="evidence/26-usc-63/README.md"><img src="./brand/readme/card-enacted-law-evidence-63.svg" width="48.8%" alt="Enacted Law Evidence (§ 63)"/></a>&nbsp;
+  <a href="#ingest-a-pdf-or-text-delivery"><img src="./brand/readme/card-pdf-text-delivery-intake.svg" width="48.8%" alt="PDF &amp; Text Delivery Intake"/></a>
+</p>
+
+---
+<!-- markframe:end -->
+
 # CraneQ tax sources
 
 This repository records the source bytes behind CraneQ rules. A manifest identifies one edition of one provision. Engine changes should pin the tax-sources commit, manifest path and statutory subdivision they implement.
