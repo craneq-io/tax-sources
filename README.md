@@ -1,6 +1,6 @@
 <!-- markframe:start -->
 <p align="center">
-  <img src="./brand/readme/hero.svg" width="100%" alt="Header"/>
+  <img src="./brand/readme/hero.svg" width="100%" alt="CraneQ Tax Sources -- Exact publisher bytes. Every edition pinned."/>
 </p>
 
 <p align="center">

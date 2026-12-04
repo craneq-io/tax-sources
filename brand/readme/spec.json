@@ -23,11 +23,13 @@
     "wordmark": "CraneQ Tax Sources",
     "eyebrow": "IMMUTABLE STATUTE MANIFESTS  \u00b7  SHA-256",
     "mark": {
-      "svg_file": "../crane-mark.svg",
+      "svg_file": "../crane-animated.svg",
       "preserve_colors": true,
       "tile_from": "#1c473e",
       "tile_to": "#0d221e",
-      "tile_border": "#3a7567"
+      "tile_border": "#3a7567",
+      "tile_sheen": "#e2c275",
+      "tile_sheen_dur": "7.5s"
     },
     "headline": [
       "Exact publisher bytes.",
@@ -67,8 +69,9 @@
         "title": "PIN",
         "sub": "manifest"
       },
-      "status": "atomic publish \u00b7 prior editions kept",
-      "status_accent": "teal"
+      "status": "atomic publish \u00b7 editions kept",
+      "status_accent": "teal",
+      "status_pulse": true
     }
   },
   "nav": [
