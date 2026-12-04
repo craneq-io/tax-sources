@@ -712,6 +712,104 @@ class TestUSLMDiffAndVerify(unittest.TestCase):
         nano_record = uslm.inspect_xml(nano_raw, sections=["63"])
         self.assertEqual(nano_record["created"], "2025-01-06T08:15:00.123456789Z")
 
+    def test_verify_and_diff_reject_malformed_manifest_records_before_comparison(self):
+        raw = build_uslm(pub_name="Online@118-274", body_xml=SYNTHETIC_EDITION_A_BODY)
+        valid = uslm.inspect_xml(raw, sections=["63"])
+
+        def clone() -> dict:
+            return json.loads(json.dumps(valid))
+
+        cases: list[tuple[str, object, str]] = []
+
+        # Wrapped / top-level shape errors.
+        cases.append(("non_dict_manifest", ["not", "an", "object"], "JSON object"))
+        cases.append(("non_dict_wrapped_source", {"retrieved_on": "2026-11-29", "source": "bad"}, "source"))
+        bad_bool_schema = clone()
+        bad_bool_schema["schema"] = True
+        cases.append(("bool_schema", bad_bool_schema, "schema-1"))
+        bad_bool_bytes = clone()
+        bad_bool_bytes["byte_length"] = True
+        cases.append(("bool_byte_length", bad_bool_bytes, "byte_length"))
+        missing_sections = clone()
+        del missing_sections["sections"]
+        cases.append(("missing_sections", missing_sections, "sections"))
+        null_sections = clone()
+        null_sections["sections"] = None
+        cases.append(("null_sections", null_sections, "sections"))
+
+        # Section record shape errors (would previously raise TypeError/KeyError).
+        non_dict_sec = clone()
+        non_dict_sec["sections"] = ["not-a-section-object"]
+        cases.append(("non_dict_section", non_dict_sec, r"sections\[0\]"))
+        sec_missing_id = clone()
+        del sec_missing_id["sections"][0]["identifier"]
+        cases.append(("section_missing_identifier", sec_missing_id, "identifier"))
+        sec_unhashable_id = clone()
+        sec_unhashable_id["sections"][0]["identifier"] = ["/us/usc/t26/s63"]
+        cases.append(("section_unhashable_identifier", sec_unhashable_id, "identifier"))
+        sec_dup_id = clone()
+        sec_dup_id["sections"].append(json.loads(json.dumps(sec_dup_id["sections"][0])))
+        cases.append(("duplicate_section_identifier", sec_dup_id, "duplicate section"))
+        sec_bad_notes = clone()
+        sec_bad_notes["sections"][0]["notes_sha256"] = 123
+        cases.append(("section_non_string_notes_sha256", sec_bad_notes, "notes_sha256"))
+        sec_null_subs = clone()
+        sec_null_subs["sections"][0]["subdivisions"] = None
+        cases.append(("section_null_subdivisions", sec_null_subs, "subdivisions"))
+
+        # Subdivision/subsection record shape errors.
+        non_dict_sub = clone()
+        non_dict_sub["sections"][0]["subdivisions"] = ["not-a-subdivision-object"]
+        cases.append(("non_dict_subdivision", non_dict_sub, r"subdivision\[0\]"))
+        sub_missing_id = clone()
+        del sub_missing_id["sections"][0]["subdivisions"][0]["identifier"]
+        cases.append(("subdivision_missing_identifier", sub_missing_id, "identifier"))
+        sub_unhashable_id = clone()
+        sub_unhashable_id["sections"][0]["subdivisions"][0]["identifier"] = ["/us/usc/t26/s63/a"]
+        cases.append(("subdivision_unhashable_identifier", sub_unhashable_id, "identifier"))
+        sub_missing_own = clone()
+        del sub_missing_own["sections"][0]["subdivisions"][0]["own_sha256"]
+        cases.append(("subdivision_missing_own_sha256", sub_missing_own, "own_sha256"))
+        sub_missing_notes_key = clone()
+        del sub_missing_notes_key["sections"][0]["subdivisions"][0]["notes_sha256"]
+        cases.append(("subdivision_missing_notes_sha256", sub_missing_notes_key, "notes_sha256"))
+        sub_bad_notes = clone()
+        sub_bad_notes["sections"][0]["subdivisions"][0]["notes_sha256"] = 42
+        cases.append(("subdivision_non_string_notes_sha256", sub_bad_notes, "notes_sha256"))
+        sub_dup_id = clone()
+        sub_dup_id["sections"][0]["subdivisions"].append(
+            json.loads(json.dumps(sub_dup_id["sections"][0]["subdivisions"][0]))
+        )
+        cases.append(("duplicate_subdivision_identifier", sub_dup_id, "duplicate subdivision"))
+
+        for label, malformed, pattern in cases:
+            with self.subTest(case=label):
+                # Validate shape before XML inspection or field comparison.
+                with patch.object(uslm, "inspect_xml", side_effect=AssertionError("must validate before inspecting XML")):
+                    with self.assertRaisesRegex(ValueError, pattern):
+                        uslm.verify_manifest(malformed, raw)
+                with self.assertRaisesRegex(ValueError, pattern):
+                    uslm.diff_releases(malformed, valid)
+
+        # CLI verify exits non-zero with normal validation error and no traceback on malformed records.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            xml_path = root / "usc26.xml"
+            xml_path.write_bytes(raw)
+            manifest_path = root / "malformed-manifest.json"
+            manifest_path.write_text(json.dumps(sub_missing_id), encoding="utf-8")
+            repo_root = Path(__file__).resolve().parent.parent
+            proc = subprocess.run(
+                [sys.executable, str(repo_root / "scripts" / "uslm.py"), "verify", str(manifest_path), "--file", str(xml_path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("uslm:", proc.stderr)
+            self.assertIn("subdivision[0]", proc.stderr)
+            self.assertNotIn("Traceback", proc.stderr)
+
     def test_diff_detects_reordered_subdivisions_and_section_repeal(self):
         body_a = """
           <section identifier="/us/usc/t26/s70">

@@ -644,10 +644,98 @@ def inspect_file(
     return inspect_xml(_read_bounded(path), sections=sections, expected_title=expected_title)
 
 
+def _require_nonempty_str(record: dict, key: str, context: str) -> str:
+    value = record.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{context} is missing non-empty string field {key!r}")
+    return value
+
+
+def _require_optional_str(record: dict, key: str, context: str, *, required_key: bool = False) -> None:
+    if key not in record:
+        if required_key:
+            raise ValueError(f"{context} is missing field {key!r}")
+        return
+    value = record[key]
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"{context} field {key!r} must be a string or null")
+
+
+def _validate_subdivision_record(sub: object, sec_context: str, idx: int, seen_ids: set[str]) -> None:
+    context = f"{sec_context} subdivision[{idx}]"
+    if not isinstance(sub, dict):
+        raise ValueError(f"{context} must be a JSON object")
+    sub_id = _require_nonempty_str(sub, "identifier", context)
+    if sub_id in seen_ids:
+        raise ValueError(f"{sec_context} contains duplicate subdivision identifier {sub_id!r}")
+    seen_ids.add(sub_id)
+    for field in ("parent", "kind", "citation", "sha256", "own_sha256"):
+        _require_nonempty_str(sub, field, context)
+    _require_optional_str(sub, "notes_sha256", context, required_key=True)
+    if sub["notes_sha256"] == "":
+        raise ValueError(f"{context} field 'notes_sha256' must be a non-empty string or null")
+    for opt_field in ("num", "num_value", "heading", "status"):
+        _require_optional_str(sub, opt_field, context)
+
+
+def _validate_section_record(sec: object, idx: int, seen_ids: set[str]) -> None:
+    context = f"manifest sections[{idx}]"
+    if not isinstance(sec, dict):
+        raise ValueError(f"{context} must be a JSON object")
+    sec_id = _require_nonempty_str(sec, "identifier", context)
+    if sec_id in seen_ids:
+        raise ValueError(f"manifest contains duplicate section identifier {sec_id!r}")
+    seen_ids.add(sec_id)
+    for field in ("section", "citation", "sha256", "statute_sha256"):
+        _require_nonempty_str(sec, field, context)
+    _require_optional_str(sec, "notes_sha256", context, required_key=True)
+    if sec["notes_sha256"] == "":
+        raise ValueError(f"{context} field 'notes_sha256' must be a non-empty string or null")
+    for opt_field in ("num", "heading", "status"):
+        _require_optional_str(sec, opt_field, context)
+    subdivisions = sec.get("subdivisions")
+    if not isinstance(subdivisions, list):
+        raise ValueError(f"{context} field 'subdivisions' must be a list")
+    seen_sub_ids: set[str] = set()
+    for sub_idx, sub in enumerate(subdivisions):
+        _validate_subdivision_record(sub, context, sub_idx, seen_sub_ids)
+
+
+def _validate_manifest_record(record: dict) -> dict:
+    schema = record.get("schema")
+    if isinstance(schema, bool) or schema != SCHEMA_VERSION or record.get("format") != "uslm-xml":
+        raise ValueError("manifest is not a schema-1 uslm-xml record")
+    title = _require_nonempty_str(record, "title", "manifest")
+    for field in ("doc_publication_name", "release_identifier", "sha256"):
+        _require_nonempty_str(record, field, "manifest")
+    byte_length = record.get("byte_length")
+    if isinstance(byte_length, bool) or not isinstance(byte_length, int) or byte_length < 0:
+        raise ValueError("manifest field 'byte_length' must be a non-negative integer")
+    if "created" in record:
+        _require_optional_str(record, "created", "manifest")
+    if "positive_law" in record and record["positive_law"] is not None and not isinstance(record["positive_law"], bool):
+        raise ValueError("manifest field 'positive_law' must be a boolean or null")
+    if "duplicate_identifiers" in record:
+        dups = record["duplicate_identifiers"]
+        if not isinstance(dups, list) or not all(isinstance(item, str) and item.strip() for item in dups):
+            raise ValueError("manifest field 'duplicate_identifiers' must be a list of non-empty strings")
+    if record.get("section_filter") is not None:
+        _normalize_section_filter(record["section_filter"], title)
+    sections = record.get("sections")
+    if not isinstance(sections, list):
+        raise ValueError("manifest field 'sections' must be a list")
+    seen_sec_ids: set[str] = set()
+    for idx, sec in enumerate(sections):
+        _validate_section_record(sec, idx, seen_sec_ids)
+    return record
+
+
 def _unwrap_manifest(payload: dict) -> dict:
     if not isinstance(payload, dict):
         raise ValueError("manifest must be a JSON object")
-    if "source" in payload and isinstance(payload["source"], dict):
+    if "source" in payload:
+        if not isinstance(payload["source"], dict):
+            raise ValueError("manifest 'source' must be a JSON object")
         if "retrieved_on" in payload:
             retrieved_on = payload["retrieved_on"]
             if not isinstance(retrieved_on, str) or not _ISO_DATE_RE.fullmatch(retrieved_on):
@@ -656,14 +744,7 @@ def _unwrap_manifest(payload: dict) -> dict:
         record = payload["source"]
     else:
         record = payload
-    if record.get("format") != "uslm-xml" or record.get("schema") != SCHEMA_VERSION:
-        raise ValueError("manifest is not a schema-1 uslm-xml record")
-    if record.get("section_filter") is not None:
-        title = record.get("title")
-        if not isinstance(title, str) or not title:
-            raise ValueError("manifest with section_filter is missing string title")
-        _normalize_section_filter(record["section_filter"], title)
-    return record
+    return _validate_manifest_record(record)
 
 
 def load_manifest(path: Path) -> dict:
@@ -1067,5 +1148,5 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (KeyError, OSError, TypeError, ValueError) as error:
+    except (OSError, ValueError) as error:
         sys.exit(f"uslm: {error}")
