@@ -8,7 +8,9 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest.mock import patch
 
 from scripts import triage, uslm
 from tests.test_uslm import (
@@ -503,6 +505,120 @@ else:
         out = json.loads(proc.stdout)
         self.assertEqual(out["action"], "proposal_created")
         self.assertEqual(out["proposal"]["statute_changed_sections"], ["/us/usc/t26/s63"])
+
+    def test_fetch_from_tided_enforces_stdout_and_stderr_limits_during_collection(self):
+        status_path = self.root / "ok-status.json"
+        links_path = self.root / "ok-links.json"
+        status_path.write_text(self.status_json, encoding="utf-8")
+        links_path.write_text(self.envelope_json, encoding="utf-8")
+
+        def write_fake(name: str, body: str) -> Path:
+            script = self.root / name
+            script.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
+            script.chmod(0o755)
+            return script
+
+        # Exact limit passes on both stdout and stderr.
+        exact_bin = write_fake(
+            "exact-tided",
+            """
+import sys
+sys.stderr.write("e" * 32)
+sys.stderr.flush()
+sys.stdout.write("x" * 64)
+sys.stdout.flush()
+""",
+        )
+        out_status, out_read = triage.fetch_from_tided(
+            exact_bin,
+            timeout=5.0,
+            max_stdout_bytes=64,
+            max_stderr_bytes=32,
+        )
+        self.assertEqual(len(out_status), 64)
+        self.assertEqual(len(out_read), 64)
+
+        # Oversized stdout or stderr on either `status` or `read` fails immediately during collection,
+        # killing a child that would otherwise sleep 30 seconds before exiting.
+        stdout_limit = max(len(self.status_json.encode("utf-8")) + 64, 1024)
+        stderr_limit = 1024
+        oversized_stdout = stdout_limit + 512
+        oversized_stderr = stderr_limit + 512
+        cases = [
+            (
+                "status_stdout_oversized",
+                "tided status stdout exceeded maximum byte limit",
+                f"""
+import sys, time
+sys.stdout.buffer.write(b"a" * {oversized_stdout})
+sys.stdout.buffer.flush()
+time.sleep(30)
+""",
+            ),
+            (
+                "status_stderr_oversized",
+                "tided status stderr exceeded maximum byte limit",
+                f"""
+import sys, time
+sys.stderr.buffer.write(b"e" * {oversized_stderr})
+sys.stderr.buffer.flush()
+time.sleep(30)
+""",
+            ),
+            (
+                "read_stdout_oversized",
+                "tided read stdout exceeded maximum byte limit",
+                f"""
+import pathlib, sys, time
+if sys.argv[1] == "status":
+    sys.stdout.write(pathlib.Path({str(status_path)!r}).read_text(encoding="utf-8"))
+else:
+    sys.stdout.buffer.write(b"b" * {oversized_stdout})
+    sys.stdout.buffer.flush()
+    time.sleep(30)
+""",
+            ),
+            (
+                "read_stderr_oversized",
+                "tided read stderr exceeded maximum byte limit",
+                f"""
+import pathlib, sys, time
+if sys.argv[1] == "status":
+    sys.stdout.write(pathlib.Path({str(status_path)!r}).read_text(encoding="utf-8"))
+else:
+    sys.stderr.buffer.write(b"f" * {oversized_stderr})
+    sys.stderr.buffer.flush()
+    time.sleep(30)
+""",
+            ),
+        ]
+        for label, expected_err, script_body in cases:
+            with self.subTest(case=label):
+                fake = write_fake(f"fake-{label}", script_body)
+                started = time.monotonic()
+                with self.assertRaisesRegex(ValueError, expected_err):
+                    triage.fetch_from_tided(
+                        fake,
+                        timeout=5.0,
+                        max_stdout_bytes=stdout_limit,
+                        max_stderr_bytes=stderr_limit,
+                    )
+                elapsed = time.monotonic() - started
+                self.assertLess(elapsed, 3.0, f"{label} waited {elapsed:.2f}s instead of stopping during collection")
+
+        # Default module ceilings (MAX_JSON_BYTES / MAX_STDERR_BYTES) apply via fetch_from_tided defaults.
+        flood_bin = write_fake(
+            "fake-default-limit",
+            """
+import sys, time
+sys.stdout.buffer.write(b"z" * 1025)
+sys.stdout.buffer.flush()
+time.sleep(30)
+""",
+        )
+        with patch.object(triage, "MAX_JSON_BYTES", 1024):
+            with self.assertRaisesRegex(ValueError, "tided status stdout exceeded maximum byte limit"):
+                triage.fetch_from_tided(flood_bin, timeout=5.0)
 
     def test_section_filter_not_masked_by_narrower_pin_or_proposal(self):
         # A section-63-only proposal must fail closed if triaged later for section 7703.

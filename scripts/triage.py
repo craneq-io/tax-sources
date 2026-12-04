@@ -9,10 +9,12 @@ import json
 import os
 from pathlib import Path
 import re
+import selectors
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import unquote, urlsplit
 
 try:
@@ -27,6 +29,7 @@ DEFAULT_PROJECT = "craneq-tax-sources"
 DEFAULT_MODULE = "olrc-uscode-downloads"
 DEFAULT_TITLE = "26"
 MAX_JSON_BYTES = 16 * 1024 * 1024
+MAX_STDERR_BYTES = 64 * 1024
 TIDED_TIMEOUT_SECONDS = 30
 
 # Supported official HTTPS origins (exact lowercase hostname -> allowed path prefixes).
@@ -449,41 +452,116 @@ def _select_prior_manifest(
     return compatible[-1]
 
 
+def _run_bounded_command(
+    args: list[str],
+    *,
+    cwd: Path | None,
+    timeout: float,
+    max_stdout_bytes: int,
+    max_stderr_bytes: int,
+    label: str,
+) -> tuple[int, bytes, bytes]:
+    """Run a subprocess while enforcing byte ceilings on stdout and stderr during collection."""
+    if (
+        isinstance(max_stdout_bytes, bool)
+        or not isinstance(max_stdout_bytes, int)
+        or max_stdout_bytes < 0
+        or isinstance(max_stderr_bytes, bool)
+        or not isinstance(max_stderr_bytes, int)
+        or max_stderr_bytes < 0
+    ):
+        raise ValueError("subprocess byte limits must be non-negative integers")
+    proc = subprocess.Popen(
+        args,
+        cwd=str(cwd) if cwd is not None else None,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert proc.stdout is not None and proc.stderr is not None
+    buffers: dict[str, bytearray] = {"stdout": bytearray(), "stderr": bytearray()}
+    limits: dict[str, int] = {"stdout": max_stdout_bytes, "stderr": max_stderr_bytes}
+    deadline = time.monotonic() + timeout
+    try:
+        with selectors.DefaultSelector() as selector:
+            selector.register(proc.stdout, selectors.EVENT_READ, data="stdout")
+            selector.register(proc.stderr, selectors.EVENT_READ, data="stderr")
+            while selector.get_map():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ValueError(f"{label} timed out after {timeout}s")
+                events = selector.select(remaining)
+                if not events:
+                    raise ValueError(f"{label} timed out after {timeout}s")
+                for key, _mask in events:
+                    stream_name = key.data
+                    buf = buffers[stream_name]
+                    limit = limits[stream_name]
+                    read_size = min(65536, limit - len(buf) + 1)
+                    chunk = os.read(key.fd, read_size)
+                    if not chunk:
+                        selector.unregister(key.fileobj)
+                        key.fileobj.close()
+                        continue
+                    buf.extend(chunk)
+                    if len(buf) > limit:
+                        raise ValueError(
+                            f"{label} {stream_name} exceeded maximum byte limit ({limit} bytes)"
+                        )
+        remaining = max(0.0, deadline - time.monotonic())
+        try:
+            returncode = proc.wait(timeout=remaining)
+        except subprocess.TimeoutExpired as error:
+            raise ValueError(f"{label} timed out after {timeout}s") from error
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        for pipe in (proc.stdout, proc.stderr):
+            if not pipe.closed:
+                pipe.close()
+    return returncode, bytes(buffers["stdout"]), bytes(buffers["stderr"])
+
+
 def fetch_from_tided(
     tided_bin: Path,
     *,
     project: str = DEFAULT_PROJECT,
     module: str = DEFAULT_MODULE,
     cwd: Path | None = None,
+    timeout: float = TIDED_TIMEOUT_SECONDS,
+    max_stdout_bytes: int | None = None,
+    max_stderr_bytes: int | None = None,
 ) -> tuple[bytes, bytes]:
     """Invoke a local `tided` binary for `status -json` and `read <module>`."""
-    status_proc = subprocess.run(
+    stdout_limit = MAX_JSON_BYTES if max_stdout_bytes is None else max_stdout_bytes
+    stderr_limit = MAX_STDERR_BYTES if max_stderr_bytes is None else max_stderr_bytes
+
+    status_rc, status_stdout, status_stderr = _run_bounded_command(
         [str(tided_bin), "status", "-json", "-project", project],
-        cwd=str(cwd) if cwd is not None else None,
-        capture_output=True,
-        timeout=TIDED_TIMEOUT_SECONDS,
-        check=False,
+        cwd=cwd,
+        timeout=timeout,
+        max_stdout_bytes=stdout_limit,
+        max_stderr_bytes=stderr_limit,
+        label="tided status",
     )
-    if status_proc.returncode != 0:
-        detail = status_proc.stderr.decode("utf-8", errors="replace").strip()
-        raise ValueError(f"tided status failed (exit {status_proc.returncode}): {detail}")
-    if len(status_proc.stdout) > MAX_JSON_BYTES:
-        raise ValueError("tided status output exceeded maximum byte limit")
+    if status_rc != 0:
+        detail = status_stderr.decode("utf-8", errors="replace").strip()
+        raise ValueError(f"tided status failed (exit {status_rc}): {detail}")
 
-    read_proc = subprocess.run(
+    read_rc, read_stdout, read_stderr = _run_bounded_command(
         [str(tided_bin), "read", module, "-project", project],
-        cwd=str(cwd) if cwd is not None else None,
-        capture_output=True,
-        timeout=TIDED_TIMEOUT_SECONDS,
-        check=False,
+        cwd=cwd,
+        timeout=timeout,
+        max_stdout_bytes=stdout_limit,
+        max_stderr_bytes=stderr_limit,
+        label="tided read",
     )
-    if read_proc.returncode != 0:
-        detail = read_proc.stderr.decode("utf-8", errors="replace").strip()
-        raise ValueError(f"tided read failed (exit {read_proc.returncode}): {detail}")
-    if len(read_proc.stdout) > MAX_JSON_BYTES:
-        raise ValueError("tided read output exceeded maximum byte limit")
+    if read_rc != 0:
+        detail = read_stderr.decode("utf-8", errors="replace").strip()
+        raise ValueError(f"tided read failed (exit {read_rc}): {detail}")
 
-    return status_proc.stdout, read_proc.stdout
+    return status_stdout, read_stdout
 
 
 def _filter_covers(pinned_filter: list[str] | None, requested_filter: list[str] | None) -> bool:
@@ -807,5 +885,5 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
         sys.exit(f"triage: {error}")
