@@ -82,18 +82,27 @@ python3 scripts/uslm.py verify "$work/v1.json" --file "$work/v1.xml" >/dev/null
 python3 scripts/uslm.py diff "$work/v1.xml" "$work/v1_reformatted.xml" --section 63 | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
-assert d["changed_sections"] == [] and d["changed_subdivisions"] == [], f"pure formatting produced changes: {d}"
-assert d["summary"]["sections_unchanged"] == 1 and d["summary"]["sections_statute_changed"] == 0, d["summary"]
+summary = d["summary"]
+if d["changed_sections"] != [] or d["changed_subdivisions"] != []:
+    print(f"FAIL: pure formatting produced changes: {d}", file=sys.stderr)
+    sys.exit(1)
+if summary["sections_unchanged"] != 1 or summary["sections_statute_changed"] != 0:
+    print(f"FAIL: unexpected formatting diff summary: {summary}", file=sys.stderr)
+    sys.exit(1)
 print("[m1] pure formatting diff -> 0 changed sections/subdivisions verified")
 '
 
 python3 scripts/uslm.py diff "$work/v1.xml" "$work/v2_amended.xml" --section 63 | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
-assert d["summary"]["sections_statute_changed"] == 1, d["summary"]
-assert d["summary"]["subdivisions_direct_changed"] == 1, d["summary"]
+summary = d["summary"]
+if summary["sections_statute_changed"] != 1 or summary["subdivisions_direct_changed"] != 1:
+    print(f"FAIL: unexpected amendment diff summary: {summary}", file=sys.stderr)
+    sys.exit(1)
 subs = {s["identifier"]: s for s in d["changed_subdivisions"]}
-assert subs["/us/usc/t26/s63/c"]["direct_change"] is True, subs
+if subs.get("/us/usc/t26/s63/c", {}).get("direct_change") is not True:
+    print(f"FAIL: expected direct_change=True on /us/usc/t26/s63/c: {subs}", file=sys.stderr)
+    sys.exit(1)
 print("[m1] statutory amendment diff -> direct_change=True on /us/usc/t26/s63/c verified")
 '
 

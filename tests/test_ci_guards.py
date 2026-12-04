@@ -26,20 +26,31 @@ def _git_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
-def _build_fixture_repo(root: Path, *, skeleton_exits_zero: bool = False) -> Path:
+def _build_fixture_repo(
+    root: Path,
+    *,
+    skeleton_exits_zero: bool = False,
+    skeleton_marker: bool = True,
+    skeleton_gate_path: str = "hack/acceptance/m3.sh",
+) -> Path:
     repo = root / "repo"
     (repo / "hack" / "acceptance").mkdir(parents=True)
     (repo / "scripts").mkdir()
     (repo / "tests").mkdir()
     shutil.copy2(CI_SCRIPT, repo / "hack" / "ci.sh")
     (repo / "hack" / "acceptance" / "m0.sh").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    skel_code = "0" if skeleton_exits_zero else "1"
-    (repo / "hack" / "acceptance" / "m3.sh").write_text(f"#!/bin/sh\nexit {skel_code}\n", encoding="utf-8")
+    if skeleton_exits_zero:
+        skel_body = "#!/bin/sh\nexit 0\n"
+    elif skeleton_marker:
+        skel_body = "#!/bin/sh\necho 'CRANEQ-SKELETON: stub' >&2\nexit 1\n"
+    else:
+        skel_body = "#!/bin/sh\necho 'unexpected crash' >&2\nexit 1\n"
+    (repo / "hack" / "acceptance" / "m3.sh").write_text(skel_body, encoding="utf-8")
     manifest = {
         "schema": "phases-manifest/v1",
         "gates": [
             {"phase": "M0", "gate": "hack/acceptance/m0.sh", "skeleton": False, "manual": False},
-            {"phase": "M3", "gate": "hack/acceptance/m3.sh", "skeleton": True, "manual": True},
+            {"phase": "M3", "gate": skeleton_gate_path, "skeleton": True, "manual": True},
         ],
     }
     (repo / "hack" / "acceptance" / "phases.json").write_text(json.dumps(manifest), encoding="utf-8")
@@ -121,6 +132,19 @@ class TestCIGuards(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("skeleton gate M3", res.stderr)
 
+    def test_rejects_missing_skeleton_gate_and_unmarked_skeleton_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _build_fixture_repo(Path(tmp), skeleton_gate_path="hack/acceptance/missing.sh")
+            res = self._run_ci(repo)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("missing for M3", res.stderr)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _build_fixture_repo(Path(tmp), skeleton_marker=False)
+            res = self._run_ci(repo)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("CRANEQ-SKELETON", res.stderr)
+
     def test_dco_rejects_missing_empty_wrong_author_and_checks_origin_main(self):
         cases = [
             ("missing", "feat: unsigned commit"),
@@ -167,15 +191,82 @@ class TestCIGuards(unittest.TestCase):
 
     def test_m1_gate_respects_custom_tmpdir(self):
         with tempfile.TemporaryDirectory() as custom_tmp:
-            env = _git_env()
-            env["TMPDIR"] = custom_tmp
+            # Negative check: an unwritable/missing TMPDIR must fail mktemp, proving m1.sh uses TMPDIR.
+            env_bad = _git_env()
+            env_bad["TMPDIR"] = str(Path(custom_tmp) / "does-not-exist")
+            bad_res = subprocess.run(
+                ["sh", "hack/acceptance/m1.sh"],
+                cwd=REPO_ROOT,
+                env=env_bad,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(bad_res.returncode, 0, bad_res.stdout)
+
+            # Positive check: a custom TMPDIR with spaces and a trailing slash succeeds.
+            spaced_dir = Path(custom_tmp) / "dir with space"
+            spaced_dir.mkdir()
+            env_ok = _git_env()
+            env_ok["TMPDIR"] = str(spaced_dir) + "/"
             res = subprocess.run(
                 ["sh", "hack/acceptance/m1.sh"],
                 cwd=REPO_ROOT,
-                env=env,
+                env=env_ok,
                 capture_output=True,
                 text=True,
                 check=False,
             )
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             self.assertIn("M1: met", res.stdout)
+
+    def test_m3_rejects_missing_pdf_and_empty_title26_xml(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            for tool in ("pdfinfo", "pdftotext"):
+                script = fake_bin / tool
+                script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                script.chmod(0o755)
+            empty_xml = root / "empty-t26.xml"
+            empty_xml.write_text(
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<uscDoc xmlns="http://xml.house.gov/schemas/uslm/1.0" identifier="/us/usc/t26">\n'
+                '  <meta><docNumber>26</docNumber><docPublicationName>Online@119-1</docPublicationName></meta>\n'
+                '  <main><title identifier="/us/usc/t26"/></main>\n'
+                "</uscDoc>\n",
+                encoding="utf-8",
+            )
+            base_env = _git_env()
+            base_env["CRANEQ_POD_GATE"] = "1"
+            base_env["CRANEQ_OLRC_USC26_XML"] = str(empty_xml)
+            base_env["PATH"] = f"{fake_bin}:{base_env.get('PATH', '')}"
+
+            # Missing PDF path fails closed before running tests.
+            env_missing_pdf = dict(base_env, CRANEQ_RP_25_32_PDF=str(root / "missing.pdf"))
+            res_pdf = subprocess.run(
+                ["sh", "hack/acceptance/m3.sh"],
+                cwd=REPO_ROOT,
+                env=env_missing_pdf,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_pdf.returncode, 0)
+            self.assertIn("CRANEQ_RP_25_32_PDF not found", res_pdf.stderr)
+
+            # Empty Title 26 shell lacking sections 63 and 7703 fails closed.
+            dummy_pdf = root / "dummy.pdf"
+            dummy_pdf.write_bytes(b"%PDF-1.4\n")
+            env_empty_xml = dict(base_env, CRANEQ_RP_25_32_PDF=str(dummy_pdf))
+            res_xml = subprocess.run(
+                ["sh", "hack/acceptance/m3.sh"],
+                cwd=REPO_ROOT,
+                env=env_empty_xml,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_xml.returncode, 0)
+            self.assertIn("missing required sections", res_xml.stderr)

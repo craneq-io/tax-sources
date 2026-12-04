@@ -22,7 +22,7 @@ for root in ("scripts", "tests"):
     base = pathlib.Path(root)
     if base.is_dir():
         for p in sorted(base.rglob("*.py")):
-            ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+            ast.parse(p.read_text(encoding="utf-8"), filename=str(p), feature_version=(3, 8))
 PY
 
 echo "==> [ci] 3. full unit test suite"
@@ -41,6 +41,9 @@ for entry in manifest["gates"]:
     if not gate_re.fullmatch(gate):
         print(f"FAIL: invalid acceptance gate path for {phase}: {gate}", file=sys.stderr)
         sys.exit(1)
+    if not pathlib.Path(gate).is_file():
+        print(f"FAIL: acceptance gate script missing for {phase}: {gate}", file=sys.stderr)
+        sys.exit(1)
     skeleton = bool(entry.get("skeleton"))
     manual = bool(entry.get("manual"))
     if skeleton and not pod_gate:
@@ -48,6 +51,9 @@ for entry in manifest["gates"]:
         res = subprocess.run(["sh", gate], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
         if res.returncode == 0:
             print(f"FAIL: skeleton gate {phase} ({gate}) unexpectedly passed", file=sys.stderr)
+            sys.exit(1)
+        if "CRANEQ-SKELETON:" not in res.stdout:
+            print(f"FAIL: skeleton gate {phase} ({gate}) failed without CRANEQ-SKELETON marker", file=sys.stderr)
             sys.exit(1)
         kind = "manual pod skeleton" if manual else "skeleton"
         print(f"  [{phase}] {kind} stays red ({gate})")
@@ -72,7 +78,7 @@ def git_ok(*args: str) -> bool:
 
 base = os.environ.get("CRANEQ_DCO_BASE")
 if not base:
-    for candidate in ("main", "origin/main"):
+    for candidate in ("origin/main", "main"):
         if git_ok("rev-parse", "--verify", "--quiet", f"{candidate}^{{commit}}"):
             base = candidate
             break
