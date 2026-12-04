@@ -176,8 +176,77 @@ class TestTriageStatusAndLinks(unittest.TestCase):
 
         # Index with zero Title 26 links fails closed.
         other_only = make_links_tsv([SYNTHETIC_LINKS_ROWS[1], SYNTHETIC_LINKS_ROWS[3]])
-        with self.assertRaisesRegex(ValueError, "no Title 26 USLM release links"):
+        with self.assertRaisesRegex(ValueError, "no official Title 26 USLM release links"):
             triage.extract_title_uslm_links(triage.parse_links_tsv(other_only), title="26")
+
+    def test_rejects_unapproved_origins_and_paths_while_keeping_official_fixture_passing(self):
+        unapproved_links = [
+            ("external_host", "https://mirror.example.invalid/download/releasepoints/us/pl/119/120/xml_usc26@119-120.zip"),
+            ("lookalike_suffix", "https://uscode.house.gov.evil.invalid/download/usc26.xml"),
+            ("http_scheme", "http://uscode.house.gov/download/usc26.xml"),
+            ("userinfo_spoof", "https://uscode.house.gov@evil.invalid/download/usc26.xml"),
+            ("non_default_port", "https://uscode.house.gov:8443/download/usc26.xml"),
+            ("unexpected_path", "https://uscode.house.gov/other/usc26.xml"),
+            ("dotdot_traversal", "https://uscode.house.gov/download/../other/usc26.xml"),
+            ("encoded_traversal", "https://uscode.house.gov/download/%2e%2e/other/usc26.xml"),
+            ("double_encoded_traversal", "https://uscode.house.gov/download/%252e%252e/other/usc26.xml"),
+            ("double_encoded_slash", "https://uscode.house.gov/download/a%252fb/usc26.xml"),
+            ("triple_encoded_traversal", "https://uscode.house.gov/download/%25252e%25252e/other/usc26.xml"),
+            ("split_percent_traversal", "https://uscode.house.gov/download/%2%352e%2%352e/other/usc26.xml"),
+            ("encoded_slash", "https://uscode.house.gov/download/release%2f..%2fother/usc26.xml"),
+            ("semicolon_dotdot", "https://uscode.house.gov/download/..;/other/usc26.xml"),
+            ("encoded_semicolon_dotdot", "https://uscode.house.gov/download/%2e%2e;/other/usc26.xml"),
+            ("encoded_crlf", "https://uscode.house.gov/download/foo%0d%0a/usc26.xml"),
+            ("non_ascii_bidi", "https://uscode.house.gov/download/\u202e/usc26.xml"),
+            ("bare_query", "https://uscode.house.gov/download/usc26.xml?"),
+            ("bare_fragment", "https://uscode.house.gov/download/usc26.xml#"),
+            ("query_smuggling", "https://uscode.house.gov/download/usc26.xml?next=https://evil.invalid"),
+            ("govinfo_wrong_path", "https://www.govinfo.gov/app/collection/USCODE/usc26.xml"),
+        ]
+        for label, bad_url in unapproved_links:
+            with self.subTest(case=label):
+                rows = [{"url": bad_url, "label": "Title 26 XML release 119-120"}]
+                with self.assertRaisesRegex(ValueError, "no official Title 26 USLM release links"):
+                    triage.extract_title_uslm_links(rows, title="26")
+                with self.assertRaisesRegex(ValueError, "no official Title 26 USLM release links"):
+                    triage.extract_title_uslm_links(rows, title="26", link_pattern=r"usc26")
+
+        with self.assertRaisesRegex(ValueError, "invalid link_pattern"):
+            triage.extract_title_uslm_links(
+                [{"url": "https://uscode.house.gov/download/usc26.xml", "label": "XML"}],
+                title="26",
+                link_pattern="[unterminated",
+            )
+
+        # Mixed index admits only the supported official HTTPS origin and expected path.
+        official_olrc = {
+            "url": "https://uscode.house.gov/download/releasepoints/us/pl/119/120/xml_usc26@119-120.zip",
+            "label": "Title 26 XML release 119-120",
+        }
+        official_govinfo = {
+            "url": "https://www.govinfo.gov/bulkdata/USCODE/2024/title26/xml_usc26@118-274.zip",
+            "label": "Title 26 XML bulk archive",
+        }
+        mixed = [
+            official_olrc,
+            official_govinfo,
+            {
+                "url": "https://mirror.example.invalid/download/releasepoints/us/pl/119/120/xml_usc26@119-120.zip",
+                "label": "Title 26 XML mirror",
+            },
+            {
+                "url": "http://uscode.house.gov/download/usc26.xml",
+                "label": "Title 26 XML insecure",
+            },
+        ]
+        matched = triage.extract_title_uslm_links(mixed, title="26")
+        self.assertEqual(matched, [official_olrc, official_govinfo])
+
+        # Status entry with an unapproved discovery source origin fails closed.
+        bad_source_entry = make_status_entry(make_links_tsv(SYNTHETIC_LINKS_ROWS))
+        bad_source_entry["source"] = "https://mirror.example.invalid/download/download.shtml"
+        with self.assertRaisesRegex(ValueError, "unapproved source origin"):
+            triage.validate_status_entry([bad_source_entry])
 
 
 class TestTriageProposalsAndIdempotency(unittest.TestCase):
@@ -519,7 +588,7 @@ else:
                 "https://uscode.house.gov/download/xml_usc26.zip",
             ],
         )
-        with self.assertRaisesRegex(ValueError, "no Title 26 USLM release links"):
+        with self.assertRaisesRegex(ValueError, "no official Title 26 USLM release links"):
             triage.extract_title_uslm_links(
                 [
                     {"url": "https://uscode.house.gov/download/usc260.xml", "label": "XML"},

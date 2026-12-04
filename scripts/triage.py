@@ -13,7 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 try:
     from scripts import ingest, uslm
@@ -29,10 +29,22 @@ DEFAULT_TITLE = "26"
 MAX_JSON_BYTES = 16 * 1024 * 1024
 TIDED_TIMEOUT_SECONDS = 30
 
+# Supported official HTTPS origins (exact lowercase hostname -> allowed path prefixes).
+OFFICIAL_USLM_ORIGINS: dict[str, tuple[str, ...]] = {
+    "uscode.house.gov": ("/download/",),
+    "www.govinfo.gov": ("/bulkdata/USCODE/", "/content/pkg/USCODE-"),
+}
+OFFICIAL_DISCOVERY_ORIGINS: dict[str, tuple[str, ...]] = {
+    "uscode.house.gov": ("/download/", "/classification/"),
+    "www.govinfo.gov": ("/app/collection/", "/bulkdata/", "/content/pkg/"),
+    "www.irs.gov": ("/irb", "/forms-pubs/"),
+}
+
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _BRANCH_UNSAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _FRAC_SEC_RE = re.compile(r"(\.\d+)(?=(?:[+-]\d{2}:\d{2}|Z)?$)")
+_VALID_PCT_PATH_RE = re.compile(r"^(?:[^%]|%[0-9A-Fa-f]{2})*$")
 
 
 def _canonical_json_bytes(payload: dict) -> bytes:
@@ -142,6 +154,11 @@ def validate_status_entry(
     if not isinstance(uri, str) or not uri.strip():
         raise ValueError(f"{project}/{module}: missing uri")
 
+    source = entry.get("source")
+    if source is not None and source != "":
+        if not isinstance(source, str) or not _is_official_https_url(source, OFFICIAL_DISCOVERY_ORIGINS):
+            raise ValueError(f"{project}/{module}: unapproved source origin or path: {source!r}")
+
     _validate_iso_timestamp(entry.get("fresh_as_of", ""), "fresh_as_of")
     changed_since = entry.get("changed_since", "")
     if changed_since != "":
@@ -223,13 +240,66 @@ def parse_links_tsv(content: str) -> list[dict[str, str]]:
     return records
 
 
+def _path_matches_prefix(path: str, prefix: str) -> bool:
+    if prefix.endswith("/") or prefix.endswith("-"):
+        return path.startswith(prefix)
+    return path == prefix or path.startswith(prefix + "/")
+
+
+def _is_official_https_url(url: str, allowed_origins: dict[str, tuple[str, ...]]) -> bool:
+    """Return True iff `url` uses HTTPS on a supported official host and normalized path prefix."""
+    if not isinstance(url, str) or not url:
+        return False
+    if any(ord(ch) <= 0x20 or ord(ch) >= 0x7F for ch in url):
+        return False
+    if any(ch in url for ch in ("\\", "?", "#", ";")):
+        return False
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return False
+    if parsed.scheme.lower() != "https":
+        return False
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        return False
+    host = (parsed.hostname or "").lower()
+    prefixes = allowed_origins.get(host)
+    if prefixes is None:
+        return False
+    if parsed.netloc.lower() not in (host, f"{host}:443"):
+        return False
+    if parsed.query or parsed.fragment:
+        return False
+    raw_path = parsed.path
+    if not raw_path.startswith("/") or "//" in raw_path:
+        return False
+    if not _VALID_PCT_PATH_RE.fullmatch(raw_path):
+        return False
+    decoded_path = unquote(raw_path)
+    if "%" in decoded_path:
+        return False
+    if decoded_path.count("/") != raw_path.count("/"):
+        return False
+    if any(ord(ch) <= 0x20 or ord(ch) >= 0x7F for ch in decoded_path):
+        return False
+    if any(ch in decoded_path for ch in ("\\", "?", "#", ";")) or "//" in decoded_path:
+        return False
+    for candidate_path in (raw_path, decoded_path):
+        if any(seg in (".", "..") for seg in candidate_path.split("/")):
+            return False
+    return any(
+        _path_matches_prefix(raw_path, prefix) and _path_matches_prefix(decoded_path, prefix)
+        for prefix in prefixes
+    )
+
+
 def extract_title_uslm_links(
     links: list[dict[str, str]],
     *,
     title: str = DEFAULT_TITLE,
     link_pattern: str | None = None,
 ) -> list[dict[str, str]]:
-    """Select official USLM XML release links for the target U.S. Code title."""
+    """Select official HTTPS USLM XML release links for the target U.S. Code title."""
     escaped_title = re.escape(str(title))
     path_re = re.compile(
         rf"(?:^|/|_)xml_usc{escaped_title}(?![0-9A-Za-z]).*\.(?:zip|xml)$"
@@ -238,15 +308,21 @@ def extract_title_uslm_links(
     )
     label_title_re = re.compile(rf"\btitle\s+{escaped_title}\b", re.IGNORECASE)
     label_xml_re = re.compile(r"\b(?:xml|uslm)\b", re.IGNORECASE)
-    custom_re = re.compile(link_pattern) if link_pattern is not None else None
+    if link_pattern is not None:
+        try:
+            custom_re = re.compile(link_pattern)
+        except re.error as error:
+            raise ValueError(f"invalid link_pattern regex: {error}") from error
+    else:
+        custom_re = None
 
     matched: list[dict[str, str]] = []
     for item in links:
         url = item["url"]
         label = item["label"]
-        parsed = urlsplit(url)
-        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        if not _is_official_https_url(url, OFFICIAL_USLM_ORIGINS):
             continue
+        parsed = urlsplit(url)
         if custom_re is not None:
             if custom_re.search(url) or custom_re.search(f"{url}\t{label}"):
                 matched.append(item)
@@ -262,7 +338,7 @@ def extract_title_uslm_links(
             matched.append(item)
 
     if not matched:
-        raise ValueError(f"no Title {title} USLM release links found in TIDED link index")
+        raise ValueError(f"no official Title {title} USLM release links found in TIDED link index")
     matched.sort(key=lambda item: (item["url"], item["label"]))
     return matched
 
