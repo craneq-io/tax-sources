@@ -1,21 +1,21 @@
 {
-  "palette": "obsidian-emerald",
+  "palette": "warm-paper",
   "palette_overrides": {
-    "bg": "#0b1c19",
-    "card": "#112924",
-    "subcard": "#16362f",
-    "chip": "#1b4239",
-    "border": "#27564b",
-    "border_light": "#3a7567",
-    "fg": "#fcf2dd",
-    "muted": "#c2cbb8",
-    "dim": "#8da397",
-    "cyan": "#e2c275",
-    "blue": "#58c9a8",
-    "violet": "#8db596",
-    "teal": "#4fd1a5",
-    "amber": "#e8b85a",
-    "coral": "#e07b67"
+    "bg": "#fcf2dd",
+    "card": "#f6e9cc",
+    "subcard": "#efe0be",
+    "chip": "#f5e7c9",
+    "border": "#c9bc9e",
+    "border_light": "#b5a584",
+    "fg": "#163e37",
+    "muted": "#365950",
+    "dim": "#5b746a",
+    "cyan": "#9c5616",
+    "blue": "#27665a",
+    "violet": "#6b4928",
+    "teal": "#1b5c4e",
+    "amber": "#b06518",
+    "coral": "#b83c18"
   },
   "attribution": false,
   "divider": true,
@@ -25,10 +25,11 @@
     "mark": {
       "svg_file": "../crane-animated.svg",
       "preserve_colors": true,
-      "tile_from": "#1c473e",
-      "tile_to": "#0d221e",
-      "tile_border": "#3a7567",
-      "tile_sheen": "#e2c275",
+      "full_bleed": true,
+      "tile_from": "#f6d99a",
+      "tile_to": "#e2b568",
+      "tile_border": "#a87734",
+      "tile_sheen": "#fff6dc",
       "tile_sheen_dur": "7.5s"
     },
     "headline": [
@@ -72,7 +73,8 @@
       "status": "atomic publish \u00b7 editions kept",
       "status_accent": "teal",
       "status_pulse": true
-    }
+    },
+    "alt": "CraneQ Tax Sources -- Exact publisher bytes. Every edition pinned."
   },
   "nav": [
     {
