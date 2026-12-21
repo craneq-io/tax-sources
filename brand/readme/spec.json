@@ -1,0 +1,147 @@
+{
+  "palette": "warm-paper",
+  "palette_overrides": {
+    "bg": "#fcf2dd",
+    "card": "#f6e9cc",
+    "subcard": "#efe0be",
+    "chip": "#f5e7c9",
+    "border": "#c9bc9e",
+    "border_light": "#b5a584",
+    "fg": "#163e37",
+    "muted": "#365950",
+    "dim": "#5b746a",
+    "cyan": "#9c5616",
+    "blue": "#27665a",
+    "violet": "#6b4928",
+    "teal": "#1b5c4e",
+    "amber": "#b06518",
+    "coral": "#b83c18"
+  },
+  "attribution": false,
+  "divider": true,
+  "hero": {
+    "wordmark": "CraneQ Tax Sources",
+    "eyebrow": "IMMUTABLE STATUTE MANIFESTS  \u00b7  SHA-256",
+    "mark": {
+      "svg_file": "../crane-animated.svg",
+      "preserve_colors": true,
+      "full_bleed": true,
+      "tile_from": "#f6d99a",
+      "tile_to": "#e2b568",
+      "tile_border": "#a87734",
+      "tile_sheen": "#fff6dc",
+      "tile_sheen_dur": "7.5s"
+    },
+    "headline": [
+      "Exact publisher bytes.",
+      "Every edition pinned."
+    ],
+    "headline_second_accent": "cyan",
+    "subtitle": [
+      "Records the primary-source bytes and digests behind CraneQ rules.",
+      "GovInfo U.S. Code editions, IRS materials, and local PDF/text intake."
+    ],
+    "chips": [
+      {
+        "label": "GovInfo + OLRC",
+        "accent": "cyan"
+      },
+      {
+        "label": "Dual SHA-256",
+        "accent": "blue"
+      },
+      {
+        "label": "Python 3.8+",
+        "accent": "teal"
+      }
+    ],
+    "schematic": {
+      "title": "SOURCE ARCHIVAL",
+      "left": {
+        "title": "GOVINFO",
+        "sub": "raw bytes"
+      },
+      "center": {
+        "title": "INGEST",
+        "sub1": "whole hash",
+        "sub2": "body hash"
+      },
+      "right": {
+        "title": "PIN",
+        "sub": "manifest"
+      },
+      "status": "atomic publish \u00b7 editions kept",
+      "status_accent": "teal",
+      "status_pulse": true
+    },
+    "alt": "CraneQ Tax Sources -- Exact publisher bytes. Every edition pinned."
+  },
+  "nav": [
+    {
+      "label": "Federal Registry",
+      "url": "registry/us-federal.json",
+      "accent": "cyan"
+    },
+    {
+      "label": "\u00a7 7703 Manifests",
+      "url": "manifests/usc/26/7703/2024.json",
+      "accent": "blue"
+    },
+    {
+      "label": "\u00a7 63 Evidence",
+      "url": "evidence/26-usc-63/README.md",
+      "accent": "teal"
+    },
+    {
+      "label": "Reproduce",
+      "url": "#reproduce-a-delivery",
+      "accent": "amber"
+    }
+  ],
+  "cards": [
+    {
+      "eyebrow": "DISCOVERY  \u00b7  SERIES IDS",
+      "title": "U.S. Federal Source Registry",
+      "accent": "cyan",
+      "url": "registry/us-federal.json",
+      "lines": [
+        "Tracks Title 26 provisions (\u00a7\u00a7 63, 1001-1223, 7703),",
+        "Treasury basis regs, Form 8949, and Schedule D."
+      ],
+      "footer": "REGISTRY/US-FEDERAL.JSON"
+    },
+    {
+      "eyebrow": "CONTROL PAIR  \u00b7  2023 / 2024",
+      "title": "Dual-Digest Verification",
+      "accent": "blue",
+      "url": "manifests/usc/26/7703/2024.json",
+      "lines": [
+        "Hashes whole publisher bytes separately from the",
+        "statutory body so editorial note shifts are caught."
+      ],
+      "footer": "SCRIPTS/GOVINFO.PY VERIFY"
+    },
+    {
+      "eyebrow": "AMENDMENT TRACE  \u00b7  PUB. L. 119-21",
+      "title": "Enacted Law Evidence (\u00a7 63)",
+      "accent": "teal",
+      "url": "evidence/26-usc-63/README.md",
+      "lines": [
+        "Traces \u00a7 70102 from prior Code through amended",
+        "statute and the IRS Rev. Proc. 2025-32 update."
+      ],
+      "footer": "EVIDENCE/26-USC-63/SOURCES.JSON"
+    },
+    {
+      "eyebrow": "LOCAL ARCHIVE  \u00b7  ATOMIC",
+      "title": "PDF & Text Delivery Intake",
+      "accent": "amber",
+      "url": "#ingest-a-pdf-or-text-delivery",
+      "lines": [
+        "Extracts layout-preserved UTF-8 pages with per-page",
+        "SHA-256 digests and ocr_needed status flags."
+      ],
+      "footer": "SCRIPTS/INGEST.PY  \u00b7  UNITTEST"
+    }
+  ]
+}
